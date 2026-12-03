@@ -160,6 +160,10 @@ def _admin_configured() -> bool:
     return bool(_admin_username() and _admin_password())
 
 
+def _broker_quote_enabled() -> bool:
+    return os.environ.get("HERMES_BROKER_QUOTE_ENABLED", "").strip().lower() in {"1", "true"}
+
+
 def _require_admin(
     credentials: HTTPBasicCredentials = Depends(basic_auth),
 ) -> str:
@@ -2371,6 +2375,13 @@ def _render_ticket_detail(
     error: str | None = None,
     expiry_suggestions: dict[str, object] | None = None,
 ) -> HTMLResponse:
+    broker_quote_form = ""
+    if _broker_quote_enabled() and _admin_configured():
+        broker_quote_form = f"""
+        <form method="post" action="/tickets/{escape(ticket.ticket_id)}/broker-quote">
+          <button type="submit">Get E*TRADE quotes (read only)</button>
+        </form>
+        """
     default_expiry_year = ticket.legs[0].expiry_year or 2026
     default_expiry_month = ticket.legs[0].expiry_month or 4
     default_expiry_day = ticket.legs[0].expiry_day or 19
@@ -2638,9 +2649,7 @@ def _render_ticket_detail(
   <main>
     {_render_app_nav("tickets")}
     <h1>{escape(ticket.underlier)} Ticket</h1>
-    <form method="post" action="/tickets/{escape(ticket.ticket_id)}/broker-quote">
-      <button type="submit">Get E*TRADE quotes (read only)</button>
-    </form>
+    {broker_quote_form}
     <p><a href="/tickets/{escape(ticket.ticket_id)}.json">Open Ticket JSON</a></p>
     {f'<div class="message">{escape(message)}</div>' if message else ''}
     {f'<div class="message error">{escape(error)}</div>' if error else ''}
@@ -3130,6 +3139,8 @@ async def ticket_detail_json(ticket_id: str) -> dict[str, object]:
 @app.post("/tickets/{ticket_id}/broker-quote", response_class=HTMLResponse)
 def ticket_broker_quote(ticket_id: str, _admin: str = Depends(_require_admin)) -> HTMLResponse:
     """Obtain a fresh quote without updating tickets or starting an order preview."""
+    if not _broker_quote_enabled():
+        raise HTTPException(404, "Broker quote check is disabled")
     ticket = load_ticket(ticket_id)
     if ticket is None:
         raise HTTPException(404, "Ticket not found")

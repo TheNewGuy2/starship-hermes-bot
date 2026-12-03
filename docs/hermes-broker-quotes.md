@@ -1,5 +1,10 @@
 # Hermes: read-only broker price check
 
+The feature is **off by default**. Set `HERMES_BROKER_QUOTE_ENABLED=1` in a non-production
+environment for a read-only smoke test. Leave it unset for ordinary deployment until
+a real-time matched SPXW smoke test passes. Remove the setting to disable the check;
+disabled requests will not access the broker.
+
 On a matched same-day SPXW opening ticket, click **Get E*TRADE quotes (read only)**.
 The check requires the app's existing admin credentials and an authenticated
 E*TRADE connection with real-time market-data access. A quote refresh sends

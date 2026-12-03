@@ -1,6 +1,7 @@
 import subprocess
 import sys
 import unittest
+from pathlib import Path
 
 from hermes_replay_check import MARKER, check
 
@@ -52,6 +53,6 @@ class CheckTests(unittest.TestCase):
         self.assertTrue(result["errors"])
 
     def test_cli(self):
-        cmd = [sys.executable, "hermes_replay_check.py", "-"]
+        cmd = [sys.executable, str(Path(__file__).with_name("hermes_replay_check.py")), "-"]
         self.assertEqual(subprocess.run(cmd, input=row(), text=True, capture_output=True).returncode, 0)
         self.assertEqual(subprocess.run(cmd, input="", text=True, capture_output=True).returncode, 1)

@@ -121,6 +121,7 @@ def test_quote_api_method_is_get_only(monkeypatch):
 
 
 def test_quote_page_authenticates_shows_references_and_does_not_preview(monkeypatch):
+    monkeypatch.setenv("HERMES_BROKER_QUOTE_ENABLED","1")
     monkeypatch.setenv("STARSHIP_ADMIN_USER","test-user")
     monkeypatch.setenv("STARSHIP_ADMIN_PASSWORD","test-password")
     t, c = sample_ticket(), FakeMarketClient()
@@ -139,3 +140,13 @@ def test_quote_page_authenticates_shows_references_and_does_not_preview(monkeypa
     for text in ("$80.00", "$65.00", "$95.00", "0.85 pts", "not a verified fill", "before fees"):
         assert text in result.text
     assert "not-shown" not in result.text
+
+def test_disabled_by_default_even_for_admin(monkeypatch):
+    monkeypatch.delenv("HERMES_BROKER_QUOTE_ENABLED", raising=False)
+    monkeypatch.setenv("STARSHIP_ADMIN_USER", "test-user")
+    monkeypatch.setenv("STARSHIP_ADMIN_PASSWORD", "test-password")
+    monkeypatch.setattr(web, "load_client", lambda: pytest.fail("Disabled feature loaded broker client"))
+    monkeypatch.setattr(web, "load_ticket", lambda _: pytest.fail("Disabled feature accessed ticket"))
+    with TestClient(web.app) as http:
+        result = http.post("/tickets/tt-demo/broker-quote", auth=("test-user","test-password"))
+    assert result.status_code == 404
