@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 from dataclasses import dataclass
 from typing import Any
 
@@ -159,6 +160,15 @@ class ETradeClient:
 
     def list_accounts(self) -> dict[str, Any]:
         return self._request("GET", "accounts/list.json")
+
+    def get_market_quotes(self, symbols: list[str]) -> dict[str, Any]:
+        """Read quote details only; symbols are exact option specifications."""
+        option_symbol = re.compile(r"SPXW:[0-9]{4}:[0-9]{1,2}:[0-9]{1,2}:(?:PUT|CALL):[0-9]+(?:\.[0-9]+)?")
+        if not 1 <= len(symbols) <= 4 or not all(option_symbol.fullmatch(s) for s in symbols):
+            raise ValueError("Expected one to four exact SPXW option quote symbols.")
+        return self._request(
+            "GET", f"market/quote/{','.join(symbols)}.json", params={"detailFlag": "ALL"}
+        )
 
     def get_option_expire_dates(
         self,

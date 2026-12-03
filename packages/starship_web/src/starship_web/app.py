@@ -36,6 +36,7 @@ from starship_web.etrade_auth import (
     save_pending_request_token,
     token_expiry_status,
 )
+from starship_web.broker_quote import QuoteUnavailable, get_ticket_broker_quote
 from starship_web.etrade_client import load_api_config, load_client
 from starship_web.execution_service import (
     build_place_order_request,
@@ -2637,6 +2638,9 @@ def _render_ticket_detail(
   <main>
     {_render_app_nav("tickets")}
     <h1>{escape(ticket.underlier)} Ticket</h1>
+    <form method="post" action="/tickets/{escape(ticket.ticket_id)}/broker-quote">
+      <button type="submit">Get E*TRADE quotes (read only)</button>
+    </form>
     <p><a href="/tickets/{escape(ticket.ticket_id)}.json">Open Ticket JSON</a></p>
     {f'<div class="message">{escape(message)}</div>' if message else ''}
     {f'<div class="message error">{escape(error)}</div>' if error else ''}
@@ -3121,6 +3125,55 @@ async def ticket_detail_json(ticket_id: str) -> dict[str, object]:
     if ticket is None:
         raise HTTPException(404, "Ticket not found")
     return {"ok": True, "ticket": ticket.model_dump()}
+
+
+@app.post("/tickets/{ticket_id}/broker-quote", response_class=HTMLResponse)
+def ticket_broker_quote(ticket_id: str, _admin: str = Depends(_require_admin)) -> HTMLResponse:
+    """Obtain a fresh quote without updating tickets or starting an order preview."""
+    ticket = load_ticket(ticket_id)
+    if ticket is None:
+        raise HTTPException(404, "Ticket not found")
+    status_code = 200
+    try:
+        quote = get_ticket_broker_quote(ticket, client=load_client())
+        def money(key: str) -> str:
+            v = quote[key]
+            if v is None:
+                return "Unavailable at shown size"
+            points = v / (100 * quote["quantity"])
+            return f"${v:,.2f} total ({points:.4f} pts per package)"
+
+        entry_reference = ""
+        if ticket.pricing.price_type == "NET_CREDIT" and isinstance(ticket.pricing.limit_price, (int, float)):
+            if 0 < ticket.pricing.limit_price < float("inf"):
+                entry_reference = (
+                    f"<p>Ticket's opening credit limit: {ticket.pricing.limit_price:.2f} pts per package "
+                    "(reference only, not a verified fill).</p>"
+                )
+        body = f"""
+            <p>Exact SPXW ticket contracts · {quote['quantity']} package(s)</p>
+            <dl>
+              <dt>Midpoint reference</dt><dd>{money('mid_usd')}</dd>
+              <dt>Opening credit crossing the leg markets (negative means a debit)</dt>
+              <dd>{money('natural_open_usd')}</dd>
+              <dt>Closing debit crossing the leg markets (negative means a credit)</dt>
+              <dd>{money('natural_close_usd')}</dd>
+            </dl>
+            {entry_reference}
+            <p>Oldest quote: {escape(quote['oldest_quote_time'])}. Checked: {escape(quote['capture_time'])}.</p>
+            <p>Estimates for the complete ticket, before fees. These are neither fills nor realized P&amp;L.</p>
+        """
+    except QuoteUnavailable as exc:
+        status_code = 422
+        body = f"<p>{escape(str(exc))}</p>"
+    except Exception:
+        status_code = 502
+        body = "<p>E*TRADE quotes could not be fetched. Check broker authentication and quote access.</p>"
+    return HTMLResponse(
+        f'<h1>E*TRADE quote check</h1>{body}<p><a href="/tickets/{escape(ticket_id)}">Back to ticket</a></p>',
+        status_code=status_code,
+        headers={"Cache-Control": "no-store"},
+    )
 
 
 @app.post("/tickets/{ticket_id}/prepare-preview", response_class=HTMLResponse)
