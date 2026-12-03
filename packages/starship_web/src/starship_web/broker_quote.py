@@ -33,6 +33,11 @@ def _osi(value: object) -> str:
     return re.sub(r"[ -]", "", str(value or "").strip().upper())
 
 
+def _is_explicit_false(value: object) -> bool:
+    """Do not confuse a broker's string "false" with a truthy flag."""
+    return value is False or (isinstance(value, str) and value.strip().casefold() == "false")
+
+
 def _side_time(value: object) -> datetime:
     try:
         clock, abbreviation, day = str(value).split()
@@ -92,8 +97,10 @@ def _price_snapshot(contracts, payload: dict, at: datetime) -> dict:
     mid = entry = close = Decimal(0)
     entry_available = close_available = True
     for row in rows:
-        if not isinstance(row, dict) or row.get("quoteStatus") != "REALTIME" or row.get("ahFlag"):
+        if not isinstance(row, dict) or row.get("quoteStatus") != "REALTIME":
             raise QuoteUnavailable("Real-time quotes are unavailable; no live estimate was published.")
+        if not _is_explicit_false(row.get("ahFlag")):
+            raise QuoteUnavailable("E*TRADE did not confirm a regular-session quote.")
         fields = row.get("All")
         if not isinstance(fields, dict):
             raise QuoteUnavailable("The quote response was missing required details.")
@@ -101,8 +108,8 @@ def _price_snapshot(contracts, payload: dict, at: datetime) -> dict:
         if key not in contracts or key in seen:
             raise QuoteUnavailable("A returned contract ID did not match the ticket exactly.")
         seen.add(key)
-        if fields.get("adjustedFlag") or _number(fields.get("optionMultiplier")) != 100:
-            raise QuoteUnavailable("A returned contract is adjusted or does not have the expected multiplier.")
+        if not _is_explicit_false(fields.get("adjustedFlag")) or _number(fields.get("optionMultiplier")) != 100:
+            raise QuoteUnavailable("A returned contract may be adjusted or lacks the expected multiplier.")
         bid, ask = _number(fields.get("bid")), _number(fields.get("ask"))
         bid_size, ask_size = _number(fields.get("bidSize")), _number(fields.get("askSize"))
         if bid < 0 or ask <= 0 or bid > ask or any(s < 0 or s != s.to_integral_value() for s in (bid_size, ask_size)):

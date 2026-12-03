@@ -150,3 +150,28 @@ def test_disabled_by_default_even_for_admin(monkeypatch):
     with TestClient(web.app) as http:
         result = http.post("/tickets/tt-demo/broker-quote", auth=("test-user","test-password"))
     assert result.status_code == 404
+
+
+def test_documented_string_false_accepts_regular_session_quote():
+    rows = sample_quote()
+    for row in rows:
+        row["ahFlag"] = "false"
+        row["All"]["adjustedFlag"] = "false"
+    quote = get_ticket_broker_quote(sample_ticket(), client=FakeMarketClient(rows), clock=lambda: NOW)
+    assert quote["mid_usd"] == Decimal("80")
+
+
+@pytest.mark.parametrize("flag", ["true", True, "unknown", "", None, 0])
+def test_after_hours_or_unrecognized_session_flag_refuses_live_mark(flag):
+    rows = sample_quote()
+    rows[0]["ahFlag"] = flag
+    with pytest.raises(QuoteUnavailable, match="regular-session"):
+        get_ticket_broker_quote(sample_ticket(), client=FakeMarketClient(rows), clock=lambda: NOW)
+
+
+@pytest.mark.parametrize("flag", ["true", True, "unknown", None, 0])
+def test_adjusted_or_unrecognized_adjustment_flag_refuses_live_mark(flag):
+    rows = sample_quote()
+    rows[0]["All"]["adjustedFlag"] = flag
+    with pytest.raises(QuoteUnavailable, match="adjusted"):
+        get_ticket_broker_quote(sample_ticket(), client=FakeMarketClient(rows), clock=lambda: NOW)
