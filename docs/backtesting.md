@@ -121,3 +121,25 @@ Suite outputs: `sim_lab/runs/suites/<suite>/<timestamp>/`
 
 When `mode=pnl` and charts are enabled (default), PNGs are written next to `summary.json`:
 `equity.png`, `drawdown.png`, `daily_pnl.png`, `trades.png`.
+
+## Keep the three Hermes checks separate
+
+- **Python bridge regression:** `uv run --locked pytest -q` checks the web
+  bridge, previews and simulator code. The bridge tests replace broker calls
+  with fake responses; no credentials or orders are needed.
+- **Daily proxy baseline:** `uv run --locked alpha-sim configs/suites/ic_filter_phase25.yaml --only seq_tp_cutoff3_stop1p5 --outdir sim_lab/runs/hermes_proxy`.
+  This models trade outcomes from daily index bars and an IV proxy; it does
+  not replay Pine, historical option quotes or fills. Record the exact input
+  dates and data source, keep the emitted `daily.csv`, and compare worst
+  day and drawdown before aggregate P&L. Provider availability and revisions
+  can affect a rerun; use pinned local CSV inputs to reproduce it exactly.
+- **Pine accounting:** Use two private TradingView indicator copies on the
+  same five-minute `FOREXCOM:SPX500` chart with identical inputs, fees,
+  session and warm-up history. Turn morph off for the first comparison.
+  The historical scripts in `scripts/` are not the v4.4 review copies.
+  Keep alerts disabled. Compare one ordinary exit, one no-exit bar and one
+  time-stop/EOD overlap. Record the prior and current bar’s equity, the
+  change in completed trade count, and the booked reason. One normal exit
+  must book once. With cent-precision data available, its equity change
+  must equal that exit's booked net P&L. Dashboard dollar rounding and a
+  persistent last-exit label cannot establish that on their own.

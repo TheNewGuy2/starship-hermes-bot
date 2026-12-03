@@ -639,6 +639,42 @@ def mark_ticket_preview_failed(
     return ticket.model_copy(update=update)
 
 
+def _preview_leg_identity(leg: TradeTicketLeg) -> tuple[object, ...]:
+    return (
+        leg.symbol.strip().upper(),
+        leg.security_type.strip().upper(),
+        (leg.call_put or "").strip().upper(),
+        leg.expiry_year,
+        leg.expiry_month,
+        leg.expiry_day,
+        leg.strike_price,
+        leg.order_action.strip().upper(),
+    )
+
+
+def _preserve_preview_leg_roots(
+    requested: list[TradeTicketLeg], previewed: list[TradeTicketLeg]
+) -> list[TradeTicketLeg]:
+    # Broker previews can reorder instruments. Retain the previously resolved
+    # root only on an exact, unambiguous contract match, never by list position.
+    roots: dict[tuple[object, ...], list[str]] = {}
+    for leg in requested:
+        key = _preview_leg_identity(leg)
+        if not all(value is not None and value != "" for value in key):
+            continue
+        root = str(leg.broker_payload.get("option_root_symbol") or "").strip().upper()
+        roots.setdefault(key, []).append(root if root == key[0] else "")
+    result = []
+    for leg in previewed:
+        matching = roots.get(_preview_leg_identity(leg), [])
+        if len(matching) == 1 and matching[0]:
+            leg = leg.model_copy(update={
+                "broker_payload": {**leg.broker_payload, "option_root_symbol": matching[0]},
+            })
+        result.append(leg)
+    return result
+
+
 def mark_ticket_previewed(
     ticket: TradeTicketV1,
     *,
@@ -657,6 +693,7 @@ def mark_ticket_previewed(
             merged_warnings.append(warning)
     return fresh.model_copy(
         update={
+            "legs": _preserve_preview_leg_roots(ticket.legs, fresh.legs),
             "ticket_id": ticket.ticket_id,
             "created_at": ticket.created_at,
             "updated_at": _utc_now_iso(),
